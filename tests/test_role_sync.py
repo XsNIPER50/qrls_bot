@@ -240,9 +240,13 @@ class RoleSyncPollerTest(unittest.IsolatedAsyncioTestCase):
         await cog.apply(job)
 
         member.add_roles.assert_awaited_once()
-        channel.send.assert_awaited_once_with(
-            "**Armada** — Old Captain appoints New Captain."
-        )
+        channel.send.assert_awaited_once()
+        message = channel.send.await_args.args[0]
+        allowed_mentions = channel.send.await_args.kwargs["allowed_mentions"]
+        self.assertEqual(message, "**Armada** — Old Captain appoints New Captain.")
+        self.assertTrue(allowed_mentions.users)
+        self.assertTrue(allowed_mentions.roles)
+        self.assertFalse(allowed_mentions.everyone)
 
     async def test_absent_or_null_nickname_does_not_edit_member(self):
         for job in (

@@ -104,7 +104,14 @@ class RoleSync(commands.Cog):
                 channel = await self.bot.fetch_channel(self.transactions_channel_id)
             if not hasattr(channel, "send"):
                 raise RuntimeError("TRANSACTIONS_CHANNEL_ID does not resolve to a message channel.")
-            await channel.send(notification_message.strip())
+            await channel.send(
+                notification_message.strip(),
+                allowed_mentions=discord.AllowedMentions(
+                    users=True,
+                    roles=True,
+                    everyone=False,
+                ),
+            )
 
     async def _poll_once(self) -> None:
         if self._pending_completion:
