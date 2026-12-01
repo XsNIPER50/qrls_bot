@@ -38,6 +38,7 @@ class RoleSync(commands.Cog):
         self.bot = bot
         self.website = WebsiteRolesClient()
         self.guild_id = env_int("GUILD_ID")
+        self.transactions_channel_id = env_int("TRANSACTIONS_CHANNEL_ID")
         self._poll_lock = asyncio.Lock()
         self._pending_completion: str | None = None
 
@@ -64,6 +65,7 @@ class RoleSync(commands.Cog):
         remove_value = job.get("remove_role_id")
         add_value = job.get("add_role_id")
         nickname = job.get("nickname")
+        notification_message = job.get("notification_message")
         remove_id = int(remove_value) if remove_value else None
         add_id = int(add_value) if add_value else None
         if nickname is not None:
@@ -71,6 +73,11 @@ class RoleSync(commands.Cog):
                 raise ValueError("Role-sync nickname must be a string or null.")
             if len(nickname) > 32:
                 raise ValueError("Role-sync nickname exceeds Discord's 32-character limit.")
+        if notification_message is not None:
+            if not isinstance(notification_message, str) or not notification_message.strip():
+                raise ValueError("Role-sync notification message must be a non-empty string or null.")
+            if len(notification_message) > 1000:
+                raise ValueError("Role-sync notification message exceeds 1000 characters.")
 
         if remove_id:
             remove_role = guild.get_role(remove_id)
@@ -88,6 +95,16 @@ class RoleSync(commands.Cog):
 
         if nickname is not None:
             await member.edit(nick=nickname, reason="QRLS approved player name change")
+
+        if notification_message is not None:
+            if not self.transactions_channel_id:
+                raise RuntimeError("TRANSACTIONS_CHANNEL_ID is missing or invalid.")
+            channel = self.bot.get_channel(self.transactions_channel_id)
+            if channel is None:
+                channel = await self.bot.fetch_channel(self.transactions_channel_id)
+            if not hasattr(channel, "send"):
+                raise RuntimeError("TRANSACTIONS_CHANNEL_ID does not resolve to a message channel.")
+            await channel.send(notification_message.strip())
 
     async def _poll_once(self) -> None:
         if self._pending_completion:

@@ -73,6 +73,12 @@ class FakeBot:
     def get_guild(self, guild_id):
         return self.guild
 
+    def get_channel(self, channel_id):
+        return None
+
+    async def fetch_channel(self, channel_id):
+        return None
+
     async def wait_until_ready(self):
         await asyncio.Event().wait()
 
@@ -208,6 +214,34 @@ class RoleSyncPollerTest(unittest.IsolatedAsyncioTestCase):
         member.edit.assert_awaited_once_with(
             nick="Approved Player",
             reason="QRLS approved player name change",
+        )
+
+    async def test_posts_optional_transaction_notification_after_role_changes(self):
+        added = SimpleNamespace(id=20)
+        member = SimpleNamespace(roles=[], add_roles=AsyncMock())
+        channel = SimpleNamespace(send=AsyncMock())
+        guild = SimpleNamespace(
+            get_member=lambda member_id: member,
+            fetch_member=AsyncMock(),
+            get_role=lambda role_id: added,
+        )
+        bot = FakeBot(guild)
+        bot.get_channel = lambda channel_id: channel
+        cog = RoleSync(bot)
+        cog.guild_id = 999
+        cog.transactions_channel_id = 777
+        job = {
+            "id": JOB_ID,
+            "discord_user_id": "123",
+            "add_role_id": "20",
+            "notification_message": "**Armada** — Old Captain appoints New Captain.",
+        }
+
+        await cog.apply(job)
+
+        member.add_roles.assert_awaited_once()
+        channel.send.assert_awaited_once_with(
+            "**Armada** — Old Captain appoints New Captain."
         )
 
     async def test_absent_or_null_nickname_does_not_edit_member(self):
