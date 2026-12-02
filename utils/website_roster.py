@@ -54,6 +54,40 @@ class WebsiteRosterClient:
         async with aiohttp.ClientSession() as session:
             return await perform(session)
 
+    async def get_sync_profile(self, discord_id: int) -> dict:
+        self.validate_config()
+        headers = {
+            "Authorization": f"Bearer {self.secret}",
+            "Accept": "application/json",
+        }
+        timeout = aiohttp.ClientTimeout(total=20)
+
+        async def perform(session: Any) -> dict:
+            async with session.get(
+                f"{self.base_url}/api/bot/roster",
+                params={"discordId": str(discord_id)},
+                headers=headers,
+                timeout=timeout,
+            ) as response:
+                try:
+                    body = await response.json()
+                except (aiohttp.ContentTypeError, ValueError):
+                    body = {}
+                if response.status >= 400:
+                    message = body.get("error") if isinstance(body, dict) else None
+                    raise RosterAPIError(
+                        message or "Website roster request failed.",
+                        response.status,
+                    )
+                if not isinstance(body, dict) or not isinstance(body.get("player"), dict):
+                    raise RosterAPIError("Website roster returned an invalid sync profile.")
+                return body
+
+        if self.session is not None:
+            return await perform(self.session)
+        async with aiohttp.ClientSession() as session:
+            return await perform(session)
+
     async def add_or_drop(self, action: str, *, actor_id: int, player_id: int, request_key: str) -> dict:
         if action not in {"add", "drop"}:
             raise ValueError("action must be add or drop")

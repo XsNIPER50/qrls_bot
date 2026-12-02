@@ -161,6 +161,141 @@ class WebsiteRoster(commands.Cog):
     async def drop(self, interaction: Interaction, player1: discord.Member):
         await self.immediate(interaction, player1, "drop")
 
+    @app_commands.command(
+        name="sync",
+        description="Restore your QRLS roles and nickname from the website database.",
+    )
+    @app_commands.guild_only()
+    async def sync(self, interaction: Interaction):
+        await interaction.response.defer(ephemeral=True)
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            await interaction.followup.send(
+                "❌ This command must be used inside the QRLS Discord server.",
+                ephemeral=True,
+            )
+            return
+
+        try:
+            profile = await self.website.get_sync_profile(interaction.user.id)
+        except RosterAPIError as error:
+            await interaction.followup.send(f"❌ {error.message}", ephemeral=True)
+            return
+
+        player = profile["player"]
+        desired_role_value = player.get("team_role_id")
+        captain_role_value = profile.get("captainRoleId")
+        not_signed_up_value = profile.get("notSignedUpRoleId")
+        managed_values = profile.get("managedTeamRoleIds")
+        if (
+            not desired_role_value
+            or not captain_role_value
+            or not not_signed_up_value
+            or not isinstance(managed_values, list)
+        ):
+            await interaction.followup.send(
+                "❌ QRLS Discord role configuration is incomplete. Please contact an administrator.",
+                ephemeral=True,
+            )
+            return
+
+        try:
+            desired_role_id = int(desired_role_value)
+            captain_role_id = int(captain_role_value)
+            not_signed_up_id = int(not_signed_up_value)
+            managed_role_ids = {int(value) for value in managed_values}
+        except (TypeError, ValueError):
+            await interaction.followup.send(
+                "❌ QRLS returned an invalid Discord role configuration.",
+                ephemeral=True,
+            )
+            return
+
+        desired_role = interaction.guild.get_role(desired_role_id)
+        captain_role = interaction.guild.get_role(captain_role_id)
+        not_signed_up_role = interaction.guild.get_role(not_signed_up_id)
+        if desired_role is None or captain_role is None or not_signed_up_role is None:
+            await interaction.followup.send(
+                "❌ One or more configured QRLS roles no longer exist in Discord.",
+                ephemeral=True,
+            )
+            return
+
+        member = interaction.user
+        remove_roles = [
+            role
+            for role in member.roles
+            if (
+                role.id in managed_role_ids
+                and role.id != desired_role_id
+            )
+            or role.id == not_signed_up_id
+            or (role.id == captain_role_id and not player.get("is_captain"))
+        ]
+        add_roles = []
+        if desired_role not in member.roles:
+            add_roles.append(desired_role)
+        if player.get("is_captain") and captain_role not in member.roles:
+            add_roles.append(captain_role)
+
+        try:
+            if remove_roles:
+                await member.remove_roles(
+                    *remove_roles,
+                    reason="QRLS self-service database synchronization",
+                )
+            if add_roles:
+                await member.add_roles(
+                    *add_roles,
+                    reason="QRLS self-service database synchronization",
+                )
+        except discord.Forbidden:
+            await interaction.followup.send(
+                "❌ I cannot manage one of your QRLS roles. Please contact an administrator.",
+                ephemeral=True,
+            )
+            return
+        except discord.HTTPException:
+            logger.exception("Discord role update failed during /sync")
+            await interaction.followup.send(
+                "❌ Discord could not update your roles. Please try again shortly.",
+                ephemeral=True,
+            )
+            return
+
+        nickname = player.get("in_game_name")
+        nickname_note = ""
+        if isinstance(nickname, str) and nickname.strip():
+            nickname = nickname.strip()
+            if len(nickname) > 32:
+                nickname_note = "\n⚠️ Your stored in-game name is too long for a Discord nickname."
+            else:
+                try:
+                    await member.edit(
+                        nick=nickname,
+                        reason="QRLS self-service database synchronization",
+                    )
+                except discord.Forbidden as error:
+                    if error.code == 50013:
+                        nickname_note = "\n⚠️ Your nickname could not be changed because your Discord role is above the bot."
+                    else:
+                        logger.exception("Discord denied nickname update during /sync")
+                        await interaction.followup.send(
+                            "⚠️ Your roles were synced, but Discord denied the nickname update.",
+                            ephemeral=True,
+                        )
+                        return
+                except discord.HTTPException:
+                    logger.exception("Discord nickname update failed during /sync")
+                    nickname_note = "\n⚠️ Discord could not update your nickname."
+        else:
+            nickname_note = "\n⚠️ No in-game name is stored for your QRLS account."
+
+        await interaction.followup.send(
+            f"✅ Synced **{player['qrls_id']}** from the QRLS database. "
+            f"Your assignment is **{player['team_name']}**.{nickname_note}",
+            ephemeral=True,
+        )
+
     async def grant_channel_access(self, channel: discord.TextChannel, member: discord.Member) -> None:
         overwrite = channel.overwrites_for(member)
         overwrite.view_channel = True
