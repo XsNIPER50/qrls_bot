@@ -4,6 +4,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import discord
+
 from cogs.role_sync import RoleSync
 from utils.website_roles import WebsiteRolesClient
 
@@ -215,6 +217,57 @@ class RoleSyncPollerTest(unittest.IsolatedAsyncioTestCase):
             nick="Approved Player",
             reason="QRLS approved player name change",
         )
+
+    async def test_missing_permissions_skips_nickname_and_keeps_role_changes(self):
+        forbidden = discord.Forbidden.__new__(discord.Forbidden)
+        Exception.__init__(forbidden, "403 Forbidden: Missing Permissions")
+        forbidden.code = 50013
+        added = SimpleNamespace(id=20)
+        member = SimpleNamespace(
+            roles=[],
+            add_roles=AsyncMock(),
+            edit=AsyncMock(side_effect=forbidden),
+        )
+        guild = SimpleNamespace(
+            get_member=lambda member_id: member,
+            fetch_member=AsyncMock(),
+            get_role=lambda role_id: added,
+        )
+        cog = RoleSync(FakeBot(guild))
+        cog.guild_id = 999
+
+        await cog.apply({
+            "id": JOB_ID,
+            "discord_user_id": "123",
+            "add_role_id": "20",
+            "nickname": "Server Admin",
+        })
+
+        member.add_roles.assert_awaited_once()
+        member.edit.assert_awaited_once()
+
+    async def test_other_nickname_forbidden_error_still_fails(self):
+        forbidden = discord.Forbidden.__new__(discord.Forbidden)
+        Exception.__init__(forbidden, "403 Forbidden: Missing Access")
+        forbidden.code = 50001
+        member = SimpleNamespace(
+            roles=[],
+            edit=AsyncMock(side_effect=forbidden),
+        )
+        guild = SimpleNamespace(
+            get_member=lambda member_id: member,
+            fetch_member=AsyncMock(),
+            get_role=lambda role_id: None,
+        )
+        cog = RoleSync(FakeBot(guild))
+        cog.guild_id = 999
+
+        with self.assertRaises(discord.Forbidden):
+            await cog.apply({
+                "id": JOB_ID,
+                "discord_user_id": "123",
+                "nickname": "Unavailable Member",
+            })
 
     async def test_posts_optional_transaction_notification_after_role_changes(self):
         added = SimpleNamespace(id=20)

@@ -94,7 +94,21 @@ class RoleSync(commands.Cog):
                 await member.add_roles(add_role, reason="QRLS website role-sync job")
 
         if nickname is not None:
-            await member.edit(nick=nickname, reason="QRLS approved player name change")
+            try:
+                await member.edit(
+                    nick=nickname,
+                    reason="QRLS approved player name change",
+                )
+            except discord.Forbidden as error:
+                # Administrators above the bot in Discord's role hierarchy cannot
+                # have their nickname managed. This is safe to skip, but role
+                # mutations and every other Discord failure must still retry.
+                if error.code != 50013:
+                    raise
+                logger.warning(
+                    "Skipped nickname for Discord member %s: missing permissions",
+                    member_id,
+                )
 
         if notification_message is not None:
             if not self.transactions_channel_id:
