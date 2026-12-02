@@ -26,7 +26,11 @@ class FakeSession:
         self.responses, self.requests = list(responses), []
 
     def post(self, url, **kwargs):
-        self.requests.append((url, kwargs))
+        self.requests.append(("POST", url, kwargs))
+        return self.responses.pop(0)
+
+    def get(self, url, **kwargs):
+        self.requests.append(("GET", url, kwargs))
         return self.responses.pop(0)
 
 
@@ -46,7 +50,7 @@ class WebsiteRosterClientTest(unittest.IsolatedAsyncioTestCase):
         await WebsiteRosterClient(session=session).add_or_drop(
             "add", actor_id=123456789012345, player_id=223456789012345, request_key="discord:555:add"
         )
-        url, kwargs = session.requests[0]
+        _, url, kwargs = session.requests[0]
         self.assertEqual(url, "https://qrls.example/api/bot/roster")
         self.assertEqual(kwargs["json"], {
             "action": "add",
@@ -64,9 +68,9 @@ class WebsiteRosterClientTest(unittest.IsolatedAsyncioTestCase):
             other_player_id=323456789012345,
             request_key="discord:556:trade-create",
         )
-        self.assertEqual(session.requests[0][1]["json"]["action"], "trade_create")
-        self.assertEqual(session.requests[0][1]["json"]["ownPlayerDiscordId"], "223456789012345")
-        self.assertEqual(session.requests[0][1]["json"]["otherPlayerDiscordId"], "323456789012345")
+        self.assertEqual(session.requests[0][2]["json"]["action"], "trade_create")
+        self.assertEqual(session.requests[0][2]["json"]["ownPlayerDiscordId"], "223456789012345")
+        self.assertEqual(session.requests[0][2]["json"]["otherPlayerDiscordId"], "323456789012345")
 
     async def test_trade_decisions_use_separate_authoritative_stages(self):
         session = FakeSession([
@@ -82,8 +86,28 @@ class WebsiteRosterClientTest(unittest.IsolatedAsyncioTestCase):
             "admin", actor_id=523456789012345, transaction_id="tx", decision="approve",
             request_key="discord:558:trade-admin-approve",
         )
-        self.assertEqual(session.requests[0][1]["json"]["action"], "trade_captain_decision")
-        self.assertEqual(session.requests[1][1]["json"]["action"], "trade_admin_decision")
+        self.assertEqual(session.requests[0][2]["json"]["action"], "trade_captain_decision")
+        self.assertEqual(session.requests[1][2]["json"]["action"], "trade_admin_decision")
+
+    async def test_sync_profile_uses_authenticated_get_for_calling_user(self):
+        body = {
+            "player": {"qrls_id": "QRLS-1234", "team_role_id": "20"},
+            "managedTeamRoleIds": ["10", "20"],
+            "captainRoleId": "30",
+            "notSignedUpRoleId": "40",
+        }
+        session = FakeSession([FakeResponse(200, body)])
+
+        result = await WebsiteRosterClient(session=session).get_sync_profile(
+            123456789012345,
+        )
+
+        method, url, kwargs = session.requests[0]
+        self.assertEqual(method, "GET")
+        self.assertEqual(url, "https://qrls.example/api/bot/roster")
+        self.assertEqual(kwargs["params"], {"discordId": "123456789012345"})
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer test-secret")
+        self.assertEqual(result, body)
 
     async def test_api_errors_are_forwarded_without_credentials(self):
         session = FakeSession([FakeResponse(409, {"error": "That roster already has four active players."})])
