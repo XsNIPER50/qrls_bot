@@ -98,6 +98,26 @@ class WebsiteRosterClient:
             "requestKey": request_key,
         })
 
+    async def draft_player(
+        self,
+        *,
+        actor_id: int,
+        player_id: int,
+        team_name: str,
+        round_number: float,
+        pick_number: int,
+        request_key: str,
+    ) -> dict:
+        return await self._request({
+            "action": "draft",
+            "actorDiscordId": str(actor_id),
+            "playerDiscordId": str(player_id),
+            "teamName": team_name,
+            "round": round_number,
+            "pickNumber": pick_number,
+            "requestKey": request_key,
+        })
+
     async def create_trade(self, *, actor_id: int, own_player_id: int, other_player_id: int, request_key: str) -> dict:
         return await self._request({
             "action": "trade_create",
