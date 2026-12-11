@@ -8,9 +8,16 @@ import discord
 from discord import Interaction, app_commands
 from discord.ext import commands
 
+from utils.team_info import TEAM_INFO
 from utils.website_roster import RosterAPIError, WebsiteRosterClient
 
 logger = logging.getLogger("qrls.website_roster")
+
+DRAFT_TEAM_CHOICES = [
+    app_commands.Choice(name=name, value=name)
+    for name in TEAM_INFO
+    if name not in {"Free Agent", "Waivers"}
+]
 
 
 def env_int(name: str) -> int:
@@ -104,6 +111,19 @@ class WebsiteRoster(commands.Cog):
             one = role_one.mention if role_one else f"@{team_one}"
             two = role_two.mention if role_two else f"@{team_two}"
             message = f"{one} trades <@{changes[0]['discordId']}> to {two} for <@{changes[1]['discordId']}>"
+        elif kind == "draft":
+            change = (result.get("changes") or [{}])[0]
+            team_name = summary.get("team", "Unknown")
+            team_role = discord.utils.get(guild.roles, name=team_name)
+            team = team_role.mention if team_role else f"**{team_name}**"
+            player = f"<@{change.get('discordId')}>"
+            season = str(summary.get("season", "QRLS")).removeprefix("QRLS ")
+            round_number = f"{float(summary.get('round')):g}"
+            pick_number = int(summary.get("pick"))
+            message = (
+                f"{team} selects {player} with the Round {round_number} "
+                f"Pick {pick_number} of the {season} Draft"
+            )
         else:
             raise RuntimeError("Completed roster response is missing its transaction summary.")
         await channel.send(message, allowed_mentions=allowed)
@@ -160,6 +180,66 @@ class WebsiteRoster(commands.Cog):
     @app_commands.guild_only()
     async def drop(self, interaction: Interaction, player1: discord.Member):
         await self.immediate(interaction, player1, "drop")
+
+    @app_commands.command(
+        name="draft",
+        description="Draft a Free Agent to a team and record the official draft pick.",
+    )
+    @app_commands.guild_only()
+    @app_commands.describe(
+        player="Discord member being drafted",
+        team="Team drafting the player",
+        round_number="Draft round from 1 through 3 (decimals allowed)",
+        pick_number="Pick number from 1 through 16",
+    )
+    @app_commands.rename(round_number="round", pick_number="pick-number")
+    @app_commands.choices(team=DRAFT_TEAM_CHOICES)
+    async def draft(
+        self,
+        interaction: Interaction,
+        player: discord.Member,
+        team: app_commands.Choice[str],
+        round_number: app_commands.Range[float, 1.0, 3.0],
+        pick_number: app_commands.Range[int, 1, 16],
+    ):
+        await interaction.response.defer(ephemeral=True)
+        if not isinstance(interaction.user, discord.Member) or not self.is_admin(interaction.user):
+            await interaction.followup.send(
+                "🚫 Only QRLS administrators can use this command.",
+                ephemeral=True,
+            )
+            return
+        if await self.transaction_channel() is None:
+            await interaction.followup.send(
+                "❌ TRANSACTIONS_CHANNEL_ID is missing or invalid.",
+                ephemeral=True,
+            )
+            return
+        try:
+            result = await self.website.draft_player(
+                actor_id=interaction.user.id,
+                player_id=player.id,
+                team_name=team.value,
+                round_number=float(round_number),
+                pick_number=int(pick_number),
+                request_key=f"discord:{interaction.id}:draft",
+            )
+        except RosterAPIError as error:
+            await interaction.followup.send(f"❌ {error.message}", ephemeral=True)
+            return
+
+        issues = await self.finish_commit(interaction, result)
+        summary = result["summary"]
+        message = (
+            f"✅ {player.mention} was drafted by **{summary['team']}** "
+            f"in Round {float(summary['round']):g}, Pick {summary['pick']}."
+        )
+        if issues:
+            message += (
+                "\n⚠️ Database committed, but Discord reconciliation needs attention:\n"
+                + "\n".join(f"• {item}" for item in issues)
+            )
+        await interaction.followup.send(message, ephemeral=True)
 
     @app_commands.command(
         name="sync",
