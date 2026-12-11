@@ -192,6 +192,42 @@ class RoleSyncPollerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(events, [("remove", 10), ("add", 20)])
         guild.fetch_member.assert_not_awaited()
 
+    async def test_reconciles_complete_role_sets_in_one_job(self):
+        stale_team = SimpleNamespace(id=10)
+        not_signed_up = SimpleNamespace(id=11)
+        captain = SimpleNamespace(id=20)
+        desired_team = SimpleNamespace(id=30)
+        events = []
+
+        class Member:
+            roles = [stale_team, not_signed_up]
+
+            async def remove_roles(self, *roles, **kwargs):
+                events.append(("remove", [role.id for role in roles]))
+
+            async def add_roles(self, *roles, **kwargs):
+                events.append(("add", [role.id for role in roles]))
+
+        member = Member()
+        roles = {role.id: role for role in (stale_team, not_signed_up, captain, desired_team)}
+        guild = SimpleNamespace(
+            get_member=lambda member_id: member,
+            fetch_member=AsyncMock(),
+            get_role=roles.get,
+        )
+        cog = RoleSync(FakeBot(guild))
+        cog.guild_id = 999
+        job = {
+            "id": JOB_ID,
+            "discord_user_id": "123",
+            "remove_role_ids": ["10", "11"],
+            "add_role_ids": ["20", "30"],
+        }
+
+        await cog.apply(job)
+
+        self.assertEqual(events, [("remove", [10, 11]), ("add", [20, 30])])
+
     async def test_updates_optional_nickname(self):
         member = SimpleNamespace(roles=[], edit=AsyncMock())
         guild = SimpleNamespace(

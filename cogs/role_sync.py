@@ -33,6 +33,19 @@ def required_text(job: dict, key: str) -> str:
     return value.strip()
 
 
+def role_ids(job: dict, plural_key: str, singular_key: str) -> list[int]:
+    values = job.get(plural_key)
+    if values is None:
+        value = job.get(singular_key)
+        values = [value] if value else []
+    if not isinstance(values, list):
+        raise ValueError(f"Role-sync job {plural_key} must be a list or null.")
+    try:
+        return list(dict.fromkeys(int(value) for value in values if value))
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"Role-sync job {plural_key} contains an invalid role ID.") from error
+
+
 class RoleSync(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -61,30 +74,35 @@ class RoleSync(commands.Cog):
         if member is None:
             member = await guild.fetch_member(member_id)
 
-        remove_value = job.get("remove_role_id")
-        add_value = job.get("add_role_id")
         nickname = job.get("nickname")
-        remove_id = int(remove_value) if remove_value else None
-        add_id = int(add_value) if add_value else None
+        remove_ids = role_ids(job, "remove_role_ids", "remove_role_id")
+        add_ids = role_ids(job, "add_role_ids", "add_role_id")
         if nickname is not None:
             if not isinstance(nickname, str):
                 raise ValueError("Role-sync nickname must be a string or null.")
             if len(nickname) > 32:
                 raise ValueError("Role-sync nickname exceeds Discord's 32-character limit.")
 
-        if remove_id:
-            remove_role = guild.get_role(remove_id)
-            if remove_role is None:
-                raise RuntimeError(f"Discord role {remove_id} was not found.")
-            if remove_role in member.roles:
-                await member.remove_roles(remove_role, reason="QRLS website role-sync job")
+        remove_roles = []
+        for role_id in remove_ids:
+            role = guild.get_role(role_id)
+            if role is None:
+                raise RuntimeError(f"Discord role {role_id} was not found.")
+            if role in member.roles:
+                remove_roles.append(role)
 
-        if add_id:
-            add_role = guild.get_role(add_id)
-            if add_role is None:
-                raise RuntimeError(f"Discord role {add_id} was not found.")
-            if add_role not in member.roles:
-                await member.add_roles(add_role, reason="QRLS website role-sync job")
+        add_roles = []
+        for role_id in add_ids:
+            role = guild.get_role(role_id)
+            if role is None:
+                raise RuntimeError(f"Discord role {role_id} was not found.")
+            if role not in member.roles:
+                add_roles.append(role)
+
+        if remove_roles:
+            await member.remove_roles(*remove_roles, reason="QRLS website role-sync job")
+        if add_roles:
+            await member.add_roles(*add_roles, reason="QRLS website role-sync job")
 
         if nickname is not None:
             await member.edit(nick=nickname, reason="QRLS approved player name change")
