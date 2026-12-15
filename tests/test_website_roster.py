@@ -45,18 +45,20 @@ class WebsiteRosterClientTest(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         self.environment.stop()
 
-    async def test_add_payload_uses_discord_ids_and_idempotency_key(self):
+    async def test_roster_swap_payload_uses_both_players_and_idempotency_key(self):
         session = FakeSession([FakeResponse(200, {"transaction": {"id": "tx", "status": "completed"}, "changes": [], "summary": {}})])
-        await WebsiteRosterClient(session=session).add_or_drop(
-            "add", actor_id=123456789012345, player_id=223456789012345, request_key="discord:555:add"
+        await WebsiteRosterClient(session=session).roster_swap(
+            actor_id=123456789012345, incoming_player_id=223456789012345,
+            outgoing_player_id=323456789012345, request_key="discord:555:roster-swap"
         )
         _, url, kwargs = session.requests[0]
         self.assertEqual(url, "https://qrls.example/api/bot/roster")
         self.assertEqual(kwargs["json"], {
-            "action": "add",
+            "action": "roster_swap",
             "actorDiscordId": "123456789012345",
-            "playerDiscordId": "223456789012345",
-            "requestKey": "discord:555:add",
+            "incomingPlayerDiscordId": "223456789012345",
+            "outgoingPlayerDiscordId": "323456789012345",
+            "requestKey": "discord:555:roster-swap",
         })
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer test-secret")
 
@@ -136,8 +138,9 @@ class WebsiteRosterClientTest(unittest.IsolatedAsyncioTestCase):
     async def test_api_errors_are_forwarded_without_credentials(self):
         session = FakeSession([FakeResponse(409, {"error": "That roster already has four active players."})])
         with self.assertRaises(RosterAPIError) as raised:
-            await WebsiteRosterClient(session=session).add_or_drop(
-                "add", actor_id=123456789012345, player_id=223456789012345, request_key="discord:559:add"
+            await WebsiteRosterClient(session=session).roster_swap(
+                actor_id=123456789012345, incoming_player_id=223456789012345,
+                outgoing_player_id=323456789012345, request_key="discord:559:roster-swap"
             )
         self.assertEqual(raised.exception.status, 409)
         self.assertNotIn("test-secret", str(raised.exception))
@@ -204,6 +207,20 @@ class CommitOrderingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             message,
             "<@&123> selects <@223456789012345> with the Round 1.5 Pick 8 of the Season 12 Draft",
+        )
+
+    async def test_roster_swap_announcement_combines_add_and_drop(self):
+        cog = WebsiteRoster(SimpleNamespace(get_channel=lambda _: None))
+        channel = SimpleNamespace(send=AsyncMock())
+        cog.transaction_channel = AsyncMock(return_value=channel)
+        guild = SimpleNamespace(roles=[SimpleNamespace(name="Arctic Assassins", mention="<@&123>")])
+        await cog.post_completed(guild, {
+            "changes": [{"discordId": "223456789012345"}, {"discordId": "323456789012345"}],
+            "summary": {"type": "roster_swap", "team": "Arctic Assassins"},
+        })
+        self.assertEqual(
+            channel.send.await_args.args[0],
+            "<@&123> adds <@223456789012345> from Free Agency and drops <@323456789012345> to Waivers.",
         )
 
 

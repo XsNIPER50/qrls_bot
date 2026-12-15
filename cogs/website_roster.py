@@ -1,4 +1,4 @@
-"""Supabase-authoritative /add, /drop, and /trade commands."""
+"""Supabase-authoritative roster swap, draft, sync, and trade commands."""
 
 import logging
 import os
@@ -89,18 +89,17 @@ class WebsiteRoster(commands.Cog):
         summary = result.get("summary") or {}
         kind = summary.get("type")
         allowed = discord.AllowedMentions(roles=True, users=True, everyone=False)
-        if kind in {"add", "drop"}:
-            change = (result.get("changes") or [{}])[0]
-            player = f"<@{change.get('discordId')}>"
-            from_team, to_team = summary.get("fromTeam", "Unknown"), summary.get("toTeam", "Unknown")
-            from_role = discord.utils.get(guild.roles, name=from_team)
-            to_role = discord.utils.get(guild.roles, name=to_team)
-            if kind == "add":
-                team = to_role.mention if to_role else f"**{to_team}**"
-                message = f"{team} adds {player} to their roster from Free Agency."
-            else:
-                team = from_role.mention if from_role else f"**{from_team}**"
-                message = f"{team} drops {player} to **{to_team}**."
+        if kind == "roster_swap":
+            changes = result.get("changes") or []
+            if len(changes) != 2:
+                raise RuntimeError("Completed roster swap is missing role changes.")
+            team_name = summary.get("team", "Unknown")
+            team_role = discord.utils.get(guild.roles, name=team_name)
+            team = team_role.mention if team_role else f"**{team_name}**"
+            message = (
+                f"{team} adds <@{changes[0]['discordId']}> from Free Agency "
+                f"and drops <@{changes[1]['discordId']}> to Waivers."
+            )
         elif kind == "trade":
             changes = result.get("changes") or []
             if len(changes) != 2:
@@ -144,7 +143,12 @@ class WebsiteRoster(commands.Cog):
             issues.append(str(error))
         return issues
 
-    async def immediate(self, interaction: Interaction, player: discord.Member, action: str) -> None:
+    async def roster_swap_commit(
+        self,
+        interaction: Interaction,
+        incoming_player: discord.Member,
+        outgoing_player: discord.Member,
+    ) -> None:
         await interaction.response.defer(ephemeral=True)
         if not isinstance(interaction.user, discord.Member) or not self.is_captain(interaction.user):
             await interaction.followup.send("🚫 Only captains can use this command.", ephemeral=True)
@@ -155,31 +159,26 @@ class WebsiteRoster(commands.Cog):
             await interaction.followup.send("❌ TRANSACTIONS_CHANNEL_ID is missing or invalid.", ephemeral=True)
             return
         try:
-            result = await self.website.add_or_drop(
-                action,
+            result = await self.website.roster_swap(
                 actor_id=interaction.user.id,
-                player_id=player.id,
-                request_key=f"discord:{interaction.id}:{action}",
+                incoming_player_id=incoming_player.id,
+                outgoing_player_id=outgoing_player.id,
+                request_key=f"discord:{interaction.id}:roster-swap",
             )
         except RosterAPIError as error:
             await interaction.followup.send(f"❌ {error.message}", ephemeral=True)
             return
         issues = await self.finish_commit(interaction, result)
-        summary = result["summary"]
-        message = f"✅ {player.mention} moved from **{summary['fromTeam']}** to **{summary['toTeam']}**."
+        message = f"✅ Added {incoming_player.mention} and dropped {outgoing_player.mention} to Waivers in one roster transaction."
         if issues:
             message += "\n⚠️ Database committed, but Discord reconciliation needs attention:\n" + "\n".join(f"• {item}" for item in issues)
         await interaction.followup.send(message, ephemeral=True)
 
-    @app_commands.command(name="add", description="Immediately add a Free Agent to your team.")
+    @app_commands.command(name="rosterswap", description="Add a Free Agent and drop one roster player atomically.")
     @app_commands.guild_only()
-    async def add(self, interaction: Interaction, player1: discord.Member):
-        await self.immediate(interaction, player1, "add")
-
-    @app_commands.command(name="drop", description="Immediately drop a player from your team.")
-    @app_commands.guild_only()
-    async def drop(self, interaction: Interaction, player1: discord.Member):
-        await self.immediate(interaction, player1, "drop")
+    @app_commands.describe(incoming_player="Free Agent joining your team", outgoing_player="Playing non-captain moving to Waivers")
+    async def rosterswap(self, interaction: Interaction, incoming_player: discord.Member, outgoing_player: discord.Member):
+        await self.roster_swap_commit(interaction, incoming_player, outgoing_player)
 
     @app_commands.command(
         name="draft",
