@@ -88,13 +88,12 @@ class WebsiteRosterClient:
         async with aiohttp.ClientSession() as session:
             return await perform(session)
 
-    async def add_or_drop(self, action: str, *, actor_id: int, player_id: int, request_key: str) -> dict:
-        if action not in {"add", "drop"}:
-            raise ValueError("action must be add or drop")
+    async def roster_swap(self, *, actor_id: int, incoming_player_id: int, outgoing_player_id: int, request_key: str) -> dict:
         return await self._request({
-            "action": action,
+            "action": "roster_swap",
             "actorDiscordId": str(actor_id),
-            "playerDiscordId": str(player_id),
+            "incomingPlayerDiscordId": str(incoming_player_id),
+            "outgoingPlayerDiscordId": str(outgoing_player_id),
             "requestKey": request_key,
         })
 

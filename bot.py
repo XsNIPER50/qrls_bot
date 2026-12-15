@@ -157,7 +157,7 @@ async def main():
             "cogs.role_sync",        # Apply website-authored Discord role changes
             "cogs.refresh",         # Refreshes the .csv to match the Google Sheet
             # "cogs.transactions"
-            "cogs.website_roster",  # Supabase-authoritative add/drop/trade workflows
+            "cogs.website_roster",  # Supabase-authoritative roster and trade workflows
             "cogs.sub",             # Applies Team role for certain duration
             "cogs.waiverclaim",     # Adds waiver claims to be automated, adding/removing/and putting on a team
             "cogs.unretire",        
