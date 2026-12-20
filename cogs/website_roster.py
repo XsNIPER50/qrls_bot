@@ -143,11 +143,11 @@ class WebsiteRoster(commands.Cog):
             issues.append(str(error))
         return issues
 
-    async def roster_swap_commit(
+    async def roster_commit(
         self,
         interaction: Interaction,
-        incoming_player: discord.Member,
-        outgoing_player: discord.Member,
+        player_wanted: discord.Member,
+        player_dropping: discord.Member,
     ) -> None:
         await interaction.response.defer(ephemeral=True)
         if not isinstance(interaction.user, discord.Member) or not self.is_captain(interaction.user):
@@ -161,24 +161,32 @@ class WebsiteRoster(commands.Cog):
         try:
             result = await self.website.roster_swap(
                 actor_id=interaction.user.id,
-                incoming_player_id=incoming_player.id,
-                outgoing_player_id=outgoing_player.id,
-                request_key=f"discord:{interaction.id}:roster-swap",
+                incoming_player_id=player_wanted.id,
+                outgoing_player_id=player_dropping.id,
+                request_key=f"discord:{interaction.id}:roster",
             )
         except RosterAPIError as error:
             await interaction.followup.send(f"❌ {error.message}", ephemeral=True)
             return
         issues = await self.finish_commit(interaction, result)
-        message = f"✅ Added {incoming_player.mention} and dropped {outgoing_player.mention} to Waivers in one roster transaction."
+        message = f"✅ Added {player_wanted.mention} and dropped {player_dropping.mention} to Waivers in one roster transaction."
         if issues:
             message += "\n⚠️ Database committed, but Discord reconciliation needs attention:\n" + "\n".join(f"• {item}" for item in issues)
         await interaction.followup.send(message, ephemeral=True)
 
-    @app_commands.command(name="rosterswap", description="Add a Free Agent and drop one roster player atomically.")
+    @app_commands.command(name="roster", description="Add a Free Agent and drop one roster player in one transaction.")
     @app_commands.guild_only()
-    @app_commands.describe(incoming_player="Free Agent joining your team", outgoing_player="Playing non-captain moving to Waivers")
-    async def rosterswap(self, interaction: Interaction, incoming_player: discord.Member, outgoing_player: discord.Member):
-        await self.roster_swap_commit(interaction, incoming_player, outgoing_player)
+    @app_commands.describe(
+        player_wanted="Free Agent you want to add",
+        player_dropping="Playing non-captain you are dropping to Waivers",
+    )
+    async def roster(
+        self,
+        interaction: Interaction,
+        player_wanted: discord.Member,
+        player_dropping: discord.Member,
+    ):
+        await self.roster_commit(interaction, player_wanted, player_dropping)
 
     @app_commands.command(
         name="draft",

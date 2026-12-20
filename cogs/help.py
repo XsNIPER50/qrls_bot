@@ -32,12 +32,11 @@ COMMAND_ACCESS: dict[str, str] = {
     "sendmessage":ACCESS_ADMIN,
 
     # Captain-only commands (admins can also see/use these):
-    "add": ACCESS_CAPTAIN,
-    "drop": ACCESS_CAPTAIN,
+    "roster": ACCESS_CAPTAIN,
     "trade": ACCESS_CAPTAIN,
     "propose": ACCESS_CAPTAIN,
     "confirm": ACCESS_CAPTAIN,
-    "waiverclaim": ACCESS_CAPTAIN,
+    "waivers": ACCESS_CAPTAIN,
     "sub": ACCESS_CAPTAIN,
     "propose": ACCESS_CAPTAIN,
     "confirm": ACCESS_CAPTAIN
