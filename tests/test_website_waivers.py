@@ -3,6 +3,12 @@ import unittest
 from unittest.mock import patch
 
 from utils.website_waivers import WaiverAPIError, WebsiteWaiverClient
+from cogs.waiverclaim import WaiverClaim
+
+
+class WaiverCommandNameTest(unittest.TestCase):
+    def test_public_waiver_command_uses_final_name(self):
+        self.assertEqual(WaiverClaim.waivers.name, "waivers")
 
 
 class FakeResponse:

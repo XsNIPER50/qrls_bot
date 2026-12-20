@@ -6,7 +6,7 @@ from discord import Interaction, app_commands
 from discord.ext import commands
 from utils.website_waivers import WaiverAPIError, WebsiteWaiverClient
 
-logger = logging.getLogger("qrls.waiverclaim")
+logger = logging.getLogger("qrls.waivers")
 
 def env_int(name: str) -> int:
     try: return int(os.getenv(name, "0"))
@@ -30,18 +30,30 @@ class WaiverClaim(commands.Cog):
             return None
         return base
 
-    @app_commands.command(name="waiverclaim", description="Place a weekly waiver claim")
-    @app_commands.describe(player="Player you want from waivers", drop_player="Player dropped only if the claim wins")
+    @app_commands.command(name="waivers", description="Place a conditional claim on a player in Waivers")
+    @app_commands.describe(
+        player_wanted="Player you want from Waivers",
+        player_dropping="Player dropped only if your claim wins",
+    )
     @app_commands.guild_only()
-    async def waiverclaim(self, interaction: Interaction, player: discord.Member, drop_player: discord.Member):
+    async def waivers(
+        self,
+        interaction: Interaction,
+        player_wanted: discord.Member,
+        player_dropping: discord.Member,
+    ):
         await interaction.response.defer(ephemeral=True)
         origin = await self.command_channel(interaction)
         if origin is None: return
-        if player.id == drop_player.id:
+        if player_wanted.id == player_dropping.id:
             await interaction.followup.send("Choose two different players.", ephemeral=True)
             return
         try:
-            result = await self.website.create_claim(actor_id=interaction.user.id, target_id=player.id, drop_id=drop_player.id)
+            result = await self.website.create_claim(
+                actor_id=interaction.user.id,
+                target_id=player_wanted.id,
+                drop_id=player_dropping.id,
+            )
         except WaiverAPIError as exc:
             await interaction.followup.send(str(exc), ephemeral=True)
             return

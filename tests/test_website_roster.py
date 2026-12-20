@@ -45,6 +45,9 @@ class WebsiteRosterClientTest(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         self.environment.stop()
 
+    def test_public_roster_command_uses_final_name(self):
+        self.assertEqual(WebsiteRoster.roster.name, "roster")
+
     async def test_roster_swap_payload_uses_both_players_and_idempotency_key(self):
         session = FakeSession([FakeResponse(200, {"transaction": {"id": "tx", "status": "completed"}, "changes": [], "summary": {}})])
         await WebsiteRosterClient(session=session).roster_swap(
