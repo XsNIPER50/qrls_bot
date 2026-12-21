@@ -2,7 +2,9 @@ import asyncio
 import os
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import discord
 
 from cogs.role_sync import RoleSync
 from utils.website_roles import WebsiteRolesClient
@@ -67,11 +69,15 @@ class WebsiteRolesClientTest(unittest.IsolatedAsyncioTestCase):
 
 
 class FakeBot:
-    def __init__(self, guild=None):
+    def __init__(self, guild=None, channel=None):
         self.guild = guild
+        self.channel = channel
 
     def get_guild(self, guild_id):
         return self.guild
+
+    def get_channel(self, channel_id):
+        return self.channel
 
     async def wait_until_ready(self):
         await asyncio.Event().wait()
@@ -287,6 +293,57 @@ class RoleSyncPollerTest(unittest.IsolatedAsyncioTestCase):
 
         member.add_roles.assert_not_awaited()
         member.edit.assert_not_awaited()
+
+    async def test_posts_optional_transaction_notification_with_mentions(self):
+        member = SimpleNamespace(roles=[])
+        guild = SimpleNamespace(
+            get_member=lambda member_id: member,
+            fetch_member=AsyncMock(),
+            get_role=lambda role_id: None,
+        )
+        channel = MagicMock(spec=discord.TextChannel)
+        channel.send = AsyncMock()
+        cog = RoleSync(FakeBot(guild, channel))
+        cog.guild_id = 999
+        cog.transactions_channel_id = 888
+        job = {
+            "id": JOB_ID,
+            "discord_user_id": "123",
+            "notification_message": "<@&10> moved <@123> to Waivers.",
+        }
+
+        await cog.apply(job)
+
+        channel.send.assert_awaited_once()
+        message = channel.send.await_args.args[0]
+        mentions = channel.send.await_args.kwargs["allowed_mentions"]
+        self.assertEqual(message, "<@&10> moved <@123> to Waivers.")
+        self.assertTrue(mentions.users)
+        self.assertTrue(mentions.roles)
+        self.assertFalse(mentions.everyone)
+
+    async def test_notification_configuration_is_validated_before_role_changes(self):
+        added = SimpleNamespace(id=20)
+        member = SimpleNamespace(roles=[], add_roles=AsyncMock())
+        guild = SimpleNamespace(
+            get_member=lambda member_id: member,
+            fetch_member=AsyncMock(),
+            get_role=lambda role_id: added,
+        )
+        cog = RoleSync(FakeBot(guild))
+        cog.guild_id = 999
+        cog.transactions_channel_id = 0
+        job = {
+            "id": JOB_ID,
+            "discord_user_id": "123",
+            "add_role_id": "20",
+            "notification_message": "Transaction notice",
+        }
+
+        with self.assertRaisesRegex(RuntimeError, "TRANSACTIONS_CHANNEL_ID"):
+            await cog.apply(job)
+
+        member.add_roles.assert_not_awaited()
 
 
 if __name__ == "__main__":
